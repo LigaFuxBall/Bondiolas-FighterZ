@@ -552,6 +552,15 @@ h1 span{font-family:'Another Danger','Anton',sans-serif}
 .vent .tono.foco{border-color:#ffd60a;box-shadow:0 0 0 3px #ffd60a,0 0 16px #ffd60a;scale:1.1;outline:0}
 .tono img{display:block;width:100%;height:100%;object-fit:cover}
 @media(max-aspect-ratio:1/1){#ui.select:not(.escen) #centro #roster{--t:clamp(40px,14.8vw,110px)}#ui.select:not(.escen) .banda{grid-template-columns:repeat(2,var(--t))}}
+/* la mitad del que no está eligiendo queda totalmente desaturada */
+.gris{position:fixed;inset:0;pointer-events:none;-webkit-backdrop-filter:grayscale(1);backdrop-filter:grayscale(1)}
+.gris.i{clip-path:polygon(0 0,57% 0,43% 100%,0 100%)}
+.gris.d{clip-path:polygon(57% 0,100% 0,100% 100%,43% 100%)}
+.select:not(.escen) h2,.select:not(.escen) #centro,.select:not(.escen) .lado-sel{position:relative}
+.gris.i~#ls0 .placa,.gris.d~#ls1 .placa{filter:grayscale(1)}
+/* cuando le toca, su mitad se va coloreando */
+.gris.i~#ls1,.gris.d~#ls0{animation:colorear .6s ease-out}
+@keyframes colorear{from{filter:grayscale(1)}}
 </style>
 <div id="carga"><div id="cnegro"></div><div id="cmueve"><div id="ccentro"><div id="cgira"><div class="main"><h1>Bondiolas<span><b>F</b>ighter<b>Z</b></span></h1></div></div></div></div><div id="ctexto">CARGANDO<u><i></i></u></div></div>
 <script>
@@ -566,6 +575,7 @@ addEventListener('error',e=>{const t=document.getElementById('ctexto');if(t&&(e.
 <div><button data-k="KeyJ">L</button><button data-k="KeyK">M</button><button data-k="KeyL">H</button><button data-k="KeyU">Poder</button><button data-k="KeyP">Espec.</button><button data-k="KeyI">Súper</button><button data-k="KeyH">Ki</button><button data-k="KeyO">Embest.</button><button data-k="Space">Escudo</button></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
+var pielBlanca=false; // estilo 3 de Masi: piel blanca, ojos celestes y máscara negra
 function construir(id){
 const S=new THREE.Group(),S2=S,H=()=>0;
 const M=c=>new THREE.MeshToonMaterial({color:c});
@@ -732,7 +742,7 @@ return esp}
 function makeMasi(parent){
 const grp2=p=>{const g=new THREE.Group();p.add(g);return g};
 const A=grp2(parent),ab=grp2(A),t=grp2(ab);t.position.y=1.15;
-const PU=0x3c0f5c,PU2=0x641878,CARA=0x200a38,AM=0xffd84a,OJO='#e638ff',BZ=PU,BZ2=PU,PA=PU,PA2=PU,ZA=PU; // todo el cuerpo del color de su piel
+const PU=pielBlanca?0xe6e6ee:0x3c0f5c,PU2=0x641878,CARA=0x200a38,AM=pielBlanca?0x111116:0xffd84a,OJO=pielBlanca?'#35c8ff':'#e638ff',BZ=PU,BZ2=PU,PA=PU,PA2=PU,ZA=PU; // todo el cuerpo del color de su piel
 const dk=ink(0x12061f),mats={},fl=c=>mats[c]||(mats[c]=new THREE.MeshLambertMaterial({color:c,flatShading:true,emissive:new THREE.Color(c).multiplyScalar(.14)}));
 const lit=c=>new THREE.MeshBasicMaterial({color:c,side:THREE.DoubleSide});
 // cabeza de magma
@@ -788,7 +798,7 @@ cinta(marco,.15,.035,lit(0x12061f));cinta(marco,.085,.065,lit(AM));
 // interior de la cara y ojos: textura de baja resolución, pegada a la curva
 const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),P=([x,y])=>[32-x*40,32-y*40];
 const poli=(pts,col)=>{g.fillStyle=col;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(...P(p)):g.moveTo(...P(p)));g.fill()};
-poli(marco,'#200a38');
+poli(marco,pielBlanca?'#f4f4fa':'#200a38');
 for(const s of[-1,1])poli([[s*.07,0],[s*.13,.085],[s*.3,.12],[s*.39,.085],[s*.33,.005],[s*.17,-.025]],OJO);
 const tx=new THREE.CanvasTexture(c);tx.magFilter=tx.minFilter=THREE.NearestFilter;
 const sh=new THREE.PlaneGeometry(1.6,1.6,24,24),p=sh.attributes.position;
@@ -1624,7 +1634,7 @@ function burbuja(){const b=mk(new THREE.SphereGeometry(2,20,14),0x6fd8ff,0,0,0);
 // color alternativo para el segundo que elige al mismo personaje: gira los tonos y tiñe lo blanco
 const ALT={Franckfot:[.36,[.5,.5,.6]],Juanjokes:[.5,[1,.74,.45]],Galox:[.55,[.55,1,.6]],Rosequeen:[.55,[.6,.85,1]],Masi:[.45,[.6,1,.8]],Adrianseto:[.5,[1,.55,.55]],Taksugoboy:[.62,[.75,1,.75]]};
 // cuántos estilos tiene cada uno (0 original, 1 alternativo, 2 blanco y rojo)
-const ESTILOS=n=>n=='Franckfot'?3:2;
+const ESTILOS=n=>n=='Franckfot'||n=='Masi'?3:2;
 // blanco y rojo: lo azul pasa a rojo y lo rojo a blanco; el resto queda igual
 function blancoRojo(g){const hechos=new Set();
  g.traverse(o=>{for(const m of [].concat(o.material||[])){if(hechos.has(m))continue;hechos.add(m);
@@ -1648,7 +1658,7 @@ function teñir(g,n){const[giro,t]=ALT[n]||[.5,[.7,.8,1]],hechos=new Set();
    gl_FragColor.rgb=mix(r,c*vec3(${t.map(v=>v.toFixed(3)).join()}),blanco);}`)};
   m.customProgramCacheKey=()=>'alt'+n;m.needsUpdate=true}})}
 const clave=(n,alt)=>n+'*'.repeat(+alt||0);
-function fighter(n,i,alt){alt=+alt||0;const q=crear(n),h=new THREE.Group();h.add(q.g);if(alt==1)teñir(q.g,n);if(alt==2)blancoRojo(q.g);S.add(h);q.g.traverse(o=>o.frustumCulled=false);const sh=mk(new THREE.CircleGeometry(.9,20),0,0,.03,0);sh.rotation.x=-Math.PI/2;sh.material.opacity=.4;
+function fighter(n,i,alt){alt=+alt||0;pielBlanca=n=='Masi'&&alt==2;const q=crear(n);pielBlanca=false;const h=new THREE.Group();h.add(q.g);if(alt==1)teñir(q.g,n);if(alt==2&&n!='Masi')blancoRojo(q.g);S.add(h);q.g.traverse(o=>o.frustumCulled=false);const sh=mk(new THREE.CircleGeometry(.9,20),0,0,.03,0);sh.rotation.x=-Math.PI/2;sh.material.opacity=.4;
  return{n,i,q,h,sh,alt,k:clave(n,alt),c:alt?{...CH[n],col:+COLOR(n,alt).replace('#','0x'),col2:+COLOR(n,alt).replace('#','0x')}:CH[n],x:i?7:-7,y:0,vx:0,vy:0,face:i?-1:1,hp:1000,lag:1000,ki:30,m:null,f:0,stun:0,down:0,inv:0,cd:0,launch:0,block:0,esc:100,roto:0,burst:0,recv:0,last:0,bub:burbuja(),hit:false,combo:0,pose:'q'}}
 function newRound(){flash('');F.forEach(f=>S.remove(f.h,f.sh,f.bub,...(f.mazo?[f.mazo]:[])));shots.forEach(s=>S.remove(s.o));shots=[];F=(mode=='entreno'?[sel[0],'Muneco']:sel).map((n,i,l)=>fighter(n,i,altDe(i,l)));stop=0;phase=mode=='entreno'?'fight':'intro';pt=mode=='entreno'?0:round==1?500:343;sinCombos();time=99*60;Object.assign(ent,{total:0,ultimo:0,golpes:0,quieto:0,hp:1000});for(const k in B)delete B[k]}
 function begin(f,k,m=mv(f,k)){if(k=='I'){if(f.ki<100)return;f.ki=0;flash(f.c.sup,1100);stop=30;spark(f.x,f.y+2,f.c.col2,30);snd(80,900,.6,'sawtooth',.1)}
@@ -1958,7 +1968,7 @@ function animar(capa){tapa.forEach(e=>e.remove());const telon=document.createEle
   return telon.animate([{opacity:1},{opacity:0}],{duration:220,easing:'ease-out',fill:'forwards'}).finished}).then(()=>telon.remove()).catch(()=>{})}
 const marco=(t,f,vuelve)=>`<div class="barra">${vuelve?'<button class="volver-m" data-a="volver"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M11 0V6H24V14H11V20L0 10Z"/></svg>Volver</button>':''}<div class="titulo">${t}</div></div><div class="fichas">${f}</div>`;
 let scr='',foco=null,paso=0,antes=[],espera=null,tocada=null;
-function COLOR(n,alt){if(alt===2)return'#d9d9e6';let c=CH[n].col;if(alt){const k=new THREE.Color(c),h={};k.getHSL(h);k.setHSL((h.h+(ALT[n]?.[0]??.5))%1,h.s,h.l);c=k.getHex()}return'#'+c.toString(16).padStart(6,'0')}
+function COLOR(n,alt){if(alt===2)return n=='Masi'?'#35c8ff':'#d9d9e6';let c=CH[n].col;if(alt){const k=new THREE.Color(c),h={};k.getHSL(h);k.setHSL((h.h+(ALT[n]?.[0]??.5))%1,h.s,h.l);c=k.getHex()}return'#'+c.toString(16).padStart(6,'0')}
 const btn=(t,a,sub='',cls='btn')=>`<button class="${cls}" data-a="${a}">${t}${sub?`<small>${sub}</small>`:''}</button>`;
 let ctab=null;
 const NOM={L:'Golpe ligero',M:'Golpe medio',H:'Golpe fuerte',U:'Poder',E:'Especial',I:'Súper',D:'Embestida',S:'Escudo',C:'Cargar ki',u:'Saltar'};
@@ -2000,7 +2010,7 @@ function vista(s,mantener){const capa=!cargando&&s!=scr&&!sinTransicion(s)&&!(s=
  if(s=='jugar')h=marco('Jugar',`<div class="tira">${ficha('2 jugadores','modo:dos','Los dos en la misma pantalla','dos','#e81c1c','a1 grande')}${ficha('En línea','online','Peleá a distancia con un código de sala','mundo','#d455d0','a2')}</div><div class="tira">${ficha('Práctica','modo:entreno','Probá todo contra un muñeco','blanco','#27a83c','z1')}${ficha('Contra la CPU','modo:cpu','Vos contra la máquina','uno','#e8c21c','z2 grande')}</div>`,1);
  if(s=='select'){const solo=mode=='entreno',t=solo?'Elegí con quién entrenar':paso==0?'Elegí tu peleador':mode=='cpu'?'Elegí al rival':'Jugador 2';
   const lado=i=>`<div class="lado-sel ${i?'d':'i'}${solo?' solo':''}" id="ls${i}"><div class="placa"><em>${i?(mode=='cpu'?'CPU':'J2'):'J1'}</em><b id="pn${i}"></b><span id="pd${i}"></span></div></div>`;
-  h=`<h2><span>${t}</span></h2>${mode=='cpu'?btn('Dificultad: '+DIF[cfg.dif].n,'dif','','btn dif-cpu'):''}${lado(0)}${solo?'':lado(1)}<div id="centro"><div id="roster">${(()=>{const r=mode=='cpu'?'CPU':'J2',m=Math.ceil(ROSTER.length/2),huecos=k=>'<div class="hueco">?</div>'.repeat(Math.max(0,k)),
+  h=`${solo?'':`<div class="gris ${paso?'i':'d'}"></div>`}<h2><span>${t}</span></h2>${mode=='cpu'?btn('Dificultad: '+DIF[cfg.dif].n,'dif','','btn dif-cpu'):''}${lado(0)}${solo?'':lado(1)}<div id="centro"><div id="roster">${(()=>{const r=mode=='cpu'?'CPU':'J2',m=Math.ceil(ROSTER.length/2),huecos=k=>'<div class="hueco">?</div>'.repeat(Math.max(0,k)),
  c=n=>`<button class="carta" style="--c:${COLOR(n)}" data-a="pj:${n}" data-r="${r}" aria-label="${n}"><i><img src="${pic[n]}" alt=""></i></button>`,der=ROSTER.slice(m);
  return `<div class="banda">${huecos(4-m)}${ROSTER.slice(0,m).map(c).join('')}</div><button class="carta azar" data-a="pj:?" data-r="${r}" aria-label="Aleatorio"><b><span>?</span></b></button><div class="banda">${der.map(c).join('')}${huecos(4-der.length)}</div>`})()}</div></div>${btn('<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M11 0V6H24V14H11V20L0 10Z"/></svg>Volver','volver','','btn volver')}`}
  if(s=='escenario'){const n=ESCENARIOS.length,m=Math.ceil(n/2),huecos=k=>'<div class="hueco">?</div>'.repeat(Math.max(0,k)),
@@ -2262,7 +2272,7 @@ async function cargar(){const inicio=performance.now(),barra=document.querySelec
  for(const n in VOCES)try{await conLimite(decodificarVoz(new OfflineAudioContext(1,1,44100),n))}catch(e){}
  await avanzar();
  // retratos de los peleadores (lo más pesado), de a uno para no congelar
- for(const n of nombres){retratos(n);await avanzar();if(n!='Muneco'){retratos(n,true);await avanzar()}if(n=='Franckfot'){retratos(n,2);await avanzar()}}
+ for(const n of nombres){retratos(n);await avanzar();if(n!='Muneco'){retratos(n,true);await avanzar()}if(ESTILOS(n)==3){retratos(n,2);await avanzar()}}
  miniaturas();
  // menú armado y dibujado por detrás, así los shaders ya quedan compilados
  vista('main');R.compile(S,C);requestAnimationFrame(loop);await cuadro();await cuadro();ajustarMenu();await avanzar();
