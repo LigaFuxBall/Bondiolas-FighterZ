@@ -3546,7 +3546,8 @@ function hacer(a,mudo){const[k,v]=a.split(':');if(!mudo)snd(700,1000,.08,'square
  if(k=='yo'){hablar(v);sonarElegir();net.j[net.yo]=v;if(net.yo){enviar({t:'sel',n:v});vista('sala',1)}else avisarSala();return}
  if(k=='copiar')return copiarTexto(net.cod,a,'Código copiado');
  if(k=='pelear'){if(net&&!net.yo&&listo(net))vista('escenario');return}
-  if(net&&net.yo&&net.adm[net.yo]&&['pelear','revancha','eq','reiniciar','sacar','personajes'].includes(k)){enviar({t:'cmd',k,v});return}
+  if(net&&net.yo&&net.adm[net.yo]&&['esc','revancha','eq','reiniciar','sacar','personajes'].includes(k)){enviar({t:'cmd',k,v});if(k=='esc')vista('sala');return}
+  if(k=='pelear'&&net&&net.yo&&net.adm[net.yo]){if(listo(net))vista('escenario');return}
   if(k=='admin'){if(net&&!net.yo){net.adm[+v]=!net.adm[+v];avisarSala();if(scr=='red')vista('red',1)}return}
   if(k=='eq'){if(net&&!net.yo){net.eq[+v]=(net.eq[+v]+1)%3;net.out=[];avisarSala()}return}
   if(k=='sacar'){sacar(+v);return}
@@ -3761,7 +3762,8 @@ const manda=n=>!n.yo||!!n.adm[n.yo];
 function orden(k,v,de){const n=net,peleando=n.jugando&&phase!='end';
  if(k=='sacar'){if(v!=de)sacar(v);return}
  if(peleando)return;
- if(k=='pelear'||k=='revancha')hostEmpezar();
+ if(k=='revancha')hostEmpezar();
+ else if(k=='esc'){ponerEscenario(v);hostEmpezar()}
  else if(k=='eq'&&!n.jugando&&n.j[v]){n.eq[v]=(n.eq[v]+1)%3;n.out=[];avisarSala()}
  else if(k=='reiniciar'){n.out=[];avisarSala()}
  else if(k=='personajes'){if(!vivos(n,0).length||!vivos(n,1).length)n.out=[];enviar({t:'sala'});aSala()}}
