@@ -3622,7 +3622,7 @@ function relevoHost(n){const estado=SALAS_BASE+'salas/'+n.cod;
 function anunciar(n){if(net!=n||n.yo||!n.publica)return;const m=JSON.stringify({j:n.j.filter(Boolean).length,en:!!n.jugando});n.relevos.forEach(l=>l.ok&&l.pub(SALAS_BASE+'salas/'+n.cod,m,true))}
 // el invitado prueba un servidor y, si la sala no contesta, el siguiente
 function relevoUnirse(n,k=0){if(net!=n||n.con?.open)return;const id=azar(),a=SALAS_BASE+n.cod+'/h',mio=SALAS_BASE+n.cod+'/c/'+id;let l,saludo,paso;
- const soltar=()=>{clearInterval(saludo);clearTimeout(paso);l.cerrar()};
+ const soltar=()=>{clearInterval(saludo);clearTimeout(paso);if(n.con!=c)l.pub(a,JSON.stringify({f:id,o:'x'}));l.cerrar()}; // avisa, así el anfitrión no deja un jugador fantasma
  const c=canal(o=>l.pub(a,JSON.stringify({f:id,...o})));
  l=mqtt(BROKERS[k%BROKERS.length],{will:[a,JSON.stringify({f:id,o:'x'})],
   alAbrir:()=>{l.sub(mio);l.sub(SALAS_BASE+'salas/'+n.cod);const hola=()=>l.pub(a,JSON.stringify({f:id,o:'hola'}));hola();saludo=setInterval(hola,1000)},
@@ -3679,7 +3679,7 @@ function enlazar(n,c,abierta){n.con=c;const listoYa=()=>{if(net!=n)return;aviso=
  c.on('data',m=>{if(net==n)recibir(m)});c.on('close',()=>{if(net==n)fallo('Se cerró la sala.')})}
 function enviar(m,salvo){const n=net;if(!n)return;if(n.yo){if(n.con?.open)n.con.send(m)}else n.cs.forEach((c,i)=>{if(c&&i!=salvo&&c.open)c.send(m)})}
 function recibir(m,de){const n=net;
- if(m.t=='i'){if(!n.yo){if(!n.q||m.k!=n.q.indexOf(de))return;enviar(m,de)}if(n.jugando&&m.g==n.partida){n.in[m.k][m.f]=m;if(m.s&&n.lado!==0)corregir(m.s)}}
+ if(m.t=='i'){if(!n.yo){if(!n.q||m.k!=n.q.indexOf(de))return;enviar(m,de)}if(n.jugando&&m.g==n.partida&&m.f>=n.f&&!n.in[m.k][m.f]){n.in[m.k][m.f]=m;if(m.s&&n.lado!==0)corregir(m.s)}}
  else if(m.t=='sel'){if(!n.yo&&CH[m.n]){n.j[de]=m.n;avisarSala()}}
  else if(m.t=='chau'){if(!n.yo)n.cs[de]?.close()}
  else if(m.t=='ping')n.cs[de]?.send({t:'pong',h:m.h});else if(m.t=='pong')enviar({t:'rtt',v:performance.now()-m.h});else if(m.t=='rtt'){if(!n.yo)n.rt[de]=+m.v||100}
@@ -3692,7 +3692,7 @@ function aSala(){limpiarKeyfor();sinCombos();verVs(false);net.jugando=false;run=
 function hostEmpezar(){const n=net;if(!n||n.yo)return;if(!listo(n)){enviar({t:'sala'});return aSala()}
   if(!vivos(n,0).length||!vivos(n,1).length)n.out=[];avisarSala();const q=[vivos(n,0)[0],vivos(n,1)[0]],m={t:'start',r:{...reglas()},q,sel:q.map(i=>n.j[i]),e:escenario,g:n.partida+1,d:Math.max(3,Math.min(30,Math.ceil((n.rt[q[0]]+n.rt[q[1]])/2/16.7)+2))};enviar(m);empezar(m)}
 // cada lado simula la misma pelea y solo se mandan los botones, con unos cuadros de retraso
-function empezar(m){colorSel.fill(0);const n=net;ponerEscenario(m.e);n.sel=m.sel;n.reg=m.r;sel=[...m.sel];n.q=m.q;n.lado=m.q.indexOf(n.yo);n.partida=m.g;n.res=null;n.d=m.d;n.f=0;n.env=m.d;n.in=[{},{}];n.p={};n.fotos={};
+function empezar(m){colorSel.fill(0);const n=net;ponerEscenario(m.e);n.sel=m.sel;n.reg=m.r;sel=[...m.sel];n.q=m.q;n.lado=m.q.indexOf(n.yo);n.partida=m.g;n.res=null;n.d=m.d;n.f=0;n.env=m.d;n.in=[{},{}];n.mios=[];n.espero=0;n.p={};n.fotos={};
  for(let i=0;i<m.d;i++)n.in[0][i]=n.in[1][i]={h:[],p:[]};
  mode='online';cpu=false;n.jugando=false;T=0;for(const k in B)delete B[k];for(const k in tap)delete tap[k];start();n.jugando=true;relojOculto()}
 // si la pestaña queda tapada el navegador frena la animación: un Worker sigue la pelea para que no se trabe el resto
@@ -3700,12 +3700,17 @@ let oculto;function relojOculto(){if(oculto)return;try{oculto=new Worker(URL.cre
   oculto.onmessage=()=>{if(!document.hidden||!net?.jugando)return;for(let i=0;i<4;i++)if(!tickRed()||!net?.jugando||!net.in[0][net.f+8])break}}catch(e){}}
 const foto=()=>F.map(f=>[f.x,f.y,f.vx,f.vy,f.hp,f.ki]);
 function corregir([cuadro,s]){const m=net.fotos[cuadro];if(!m)return;s.forEach((v,i)=>['x','y','vx','vy','hp','ki'].forEach((k,j)=>{const d=v[j]-m[i][j];if(Math.abs(d)>1e-6)F[i][k]+=d}))}
+// si faltan botones del otro: reenvía los propios; a los 10 s el anfitrión vuelve a la sala
+function esperando(n){const t=performance.now();if(!n.espero){n.espero=n.reenvio=t;return}
+ if(t-n.reenvio>500){n.reenvio=t;n.mios.forEach(m=>enviar(m))}
+ if(!n.yo&&t-n.espero>10000){enviar({t:'sala'});aSala();flash('Un jugador no responde',2500)}}
 function tickRed(){const n=net,l=n.lado;
  if(l>=0&&n.env<=n.f+n.d){const m={t:'i',g:n.partida,k:l,f:n.env,h:ACC.filter(a=>K[KEYS[0][a]]),p:[]};
   for(const a of ACC){const c=KEYS[0][a];if(n.p[c])m.p.push(a);if(n.p['2'+c])m.p.push('2'+a)}
   if(!l&&n.f%30==0&&F.length)m.s=[n.f,foto()];
-  n.p={};n.in[l][n.env++]=m;enviar(m)}
- const a0=n.in[0][n.f],a1=n.in[1][n.f];if(!a0||!a1)return false;
+  n.p={};n.in[l][n.env++]=m;n.mios.push(m);if(n.mios.length>64)n.mios.shift();enviar(m)}
+ const a0=n.in[0][n.f],a1=n.in[1][n.f];if(!a0||!a1){esperando(n);return false}
+ n.espero=0;
  if(l!==0&&n.f%30==0){n.fotos[n.f]=foto();delete n.fotos[n.f-600]}
  const local={...K};for(const k in K)delete K[k];
  [a0,a1].forEach((e,i)=>{for(const a of e.h)K[KEYS[i][a]]=1;for(const a of e.p)B[a[0]=='2'?'2'+KEYS[i][a.slice(1)]:KEYS[i][a]]=10});
