@@ -728,6 +728,12 @@ button.lugar{cursor:pointer}button.lugar.foco{border-color:#ffd60a;box-shadow:0 
 .lugar b{font:18px 'Soopafresh','Anton',sans-serif}.lugar small{font:700 11px system-ui}
 .lugar.fuera{filter:grayscale(1) brightness(.55)}
 .lobby .aviso{margin:0;text-align:center}
+#salas{flex:0 1 auto;max-height:28vh;min-height:74px;overflow:auto;margin:8px;padding:8px;background:#000c;border:3px solid #fff;display:flex;flex-direction:column;gap:6px}
+#salas h3{margin:0;color:#ffd60a;text-align:center;font:400 20px 'Soopafresh','Anton',sans-serif}
+#salas small{color:#fffa;text-align:center;font:700 13px system-ui}
+.sala-pub{flex:none;display:flex;align-items:center;gap:12px;padding:8px 12px;background:#2c1a6b;border:2px solid #fff;color:#fff;font:700 13px system-ui;cursor:pointer;text-align:left}
+.sala-pub b{font:20px 'Soopafresh','Anton',sans-serif;letter-spacing:.15em}.sala-pub span{flex:1}.sala-pub i{font-style:normal;color:#ffd60a}
+.sala-pub.foco{border-color:#ffd60a;box-shadow:0 0 0 3px #ffd60a}
 
 
 /* casillero del código, con la misma forma y brillo que las fichas */
@@ -3476,7 +3482,7 @@ function elegir(a){
  setTimeout(()=>{trabado=false;festejo=null;document.querySelectorAll('.golpe').forEach(e=>e.remove());hacer(a)},pj?1200:750)}
 function hacer(a,mudo){const[k,v]=a.split(':');if(!mudo)snd(700,1000,.08,'square',.05);
  if(k=='dif'){cfg.dif=(cfg.dif+2)%3;guardar();return vista(scr,1)}
- if(k=='online')return abrirOnline();if(k=='crear')return crearSala();if(k=='unirse')return unirse($('cod').value);
+ if(k=='online')return abrirOnline();if(k=='crear')return crearSala(v=='pub');if(k=='unirse')return unirse(v||$('cod').value);
  if(k=='yo'){hablar(v);sonarElegir();net.j[net.yo]=v;if(net.yo){enviar({t:'sel',n:v});vista('sala',1)}else avisarSala();return}
  if(k=='copiar')return copiarTexto(net.cod,a,'Código copiado');
  if(k=='pelear'){if(net&&!net.yo&&listo(net))vista('escenario');return}
@@ -3576,33 +3582,106 @@ let net=null,aviso='',pendiente='';
 const MAXJ=8,EQUIPOS=[['Rojo','#e81c1c'],['Azul','#2f7fe8'],['Mirando','#5a5a6e']];
 const miembros=(n,t)=>n.j.map((p,i)=>i).filter(i=>n.j[i]&&n.eq[i]==t),vivos=(n,t)=>miembros(n,t).filter(i=>!n.out[i]),listo=n=>miembros(n,0).length&&miembros(n,1).length;
 const ACC=Object.keys(KEYS[0]);
-function abrirOnline(){tor=null;aviso='';mode='online';cpu=false;run=false;vista('online');
- if(!window.Peer){const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';e.onload=()=>{const c=pendiente;pendiente='';if(c&&scr=='online')unirse(c)};e.onerror=()=>{pendiente='';aviso='No se pudo cargar el modo en línea. Revisá tu conexión.';if(scr=='online')vista('online')};document.head.appendChild(e)}}
-function cerrarRed(){const n=net;net=null;if(n){try{n.peer.destroy()}catch(e){}}}
+// Relevo: si la conexión directa (PeerJS) no pasa por el router o los datos móviles, todo viaja por un servidor
+// MQTT público. Los mismos servidores guardan la lista de salas públicas.
+const BROKERS=window.BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'],SALAS_BASE='bondiolasfz1/';
+const azar=()=>Math.random().toString(36).slice(2,10);
+function mqtt(url,{will,alAbrir,alMensaje,alCaer}){let ws,buf=new Uint8Array(0),vivo=true,ok=false,ping,reint;
+ const te=new TextEncoder(),td=new TextDecoder();
+ const txt=t=>{const b=te.encode(t);return[b.length>>8,b.length&255,...b]};
+ const paquete=(tipo,cuerpo)=>{if(ws?.readyState!=1)return;const h=[tipo];let n=cuerpo.length;do{let d=n%128;n=n/128|0;h.push(n?d|128:d)}while(n);ws.send(new Uint8Array([...h,...cuerpo]))};
+ const leer=()=>{for(;;){let n=0,m=1,i=1,d;do{if(i>=buf.length)return;d=buf[i++];n+=(d&127)*m;m*=128}while(d&128);if(buf.length<i+n)return;
+   const tipo=buf[0]>>4,c=buf.slice(i,i+n);buf=buf.slice(i+n);
+   if(tipo==2&&c[1]==0){ok=true;alAbrir?.()}
+   else if(tipo==3){const l=c[0]<<8|c[1];alMensaje?.(td.decode(c.slice(2,2+l)),td.decode(c.slice(2+l)))}}};
+ const abrir=()=>{buf=new Uint8Array(0);try{ws=new WebSocket(url,'mqtt')}catch(e){return}ws.binaryType='arraybuffer';
+  ws.onopen=()=>{paquete(0x10,[...txt('MQTT'),4,will?0x26:2,0,30,...txt('bfz'+azar()+azar()),...(will?[...txt(will[0]),...txt(will[1])]:[])]);ping=setInterval(()=>paquete(0xC0,[]),15000)};
+  ws.onmessage=e=>{const x=new Uint8Array(e.data),u=new Uint8Array(buf.length+x.length);u.set(buf);u.set(x,buf.length);buf=u;leer()};
+  ws.onclose=()=>{clearInterval(ping);const estaba=ok;ok=false;if(vivo){if(estaba)alCaer?.();reint=setTimeout(abrir,2000)}}};
+ abrir();
+ return{get ok(){return ok},
+  sub:t=>paquete(0x82,[0,1,...txt(t),0]),
+  pub:(t,m,ret)=>paquete(ret?0x31:0x30,[...txt(t),...te.encode(m)]),
+  cerrar(){vivo=false;clearTimeout(reint);clearInterval(ping);paquete(0xE0,[]);ws?.close(1000,'fin')}}}
+// una conexión por relevo, con la misma forma que las de PeerJS
+function canal(mandar,alCerrar){const h={};return{open:false,on(e,f){h[e]=f},emitir(e,x){h[e]?.(x)},
+ send(m){if(this.open)mandar({d:m})},
+ abrir(){if(this.open)return;this.open=true;h.open?.()},
+ cortar(){if(!this.open)return;this.open=false;h.close?.()},
+ close(){if(this.open){mandar({o:'x'});this.cortar()}alCerrar?.()}}}
+const leerJSON=t=>{try{return JSON.parse(t)}catch(e){return null}};
+// el anfitrión escucha en todos los servidores a la vez
+function relevoHost(n){const estado=SALAS_BASE+'salas/'+n.cod;
+ n.relevos=BROKERS.map(url=>{const cs={};const l=mqtt(url,{will:[estado,''],
+   alAbrir:()=>{l.sub(SALAS_BASE+n.cod+'/h');anunciar(n)},
+   alCaer:()=>{for(const id in cs){cs[id].cortar();delete cs[id]}},
+   alMensaje:(t,x)=>{const m=leerJSON(x);if(net!=n||!m||typeof m.f!='string'||!/^[a-z0-9]{4,12}$/.test(m.f))return;let c=cs[m.f];
+    if(m.o=='hola'){if(!c){c=cs[m.f]=canal(o=>l.pub(SALAS_BASE+n.cod+'/c/'+m.f,JSON.stringify(o)),()=>delete cs[m.f]);recibirJugador(n,c);l.pub(SALAS_BASE+n.cod+'/c/'+m.f,'{"o":"ok"}');c.abrir()}else l.pub(SALAS_BASE+n.cod+'/c/'+m.f,'{"o":"ok"}')}
+    else if(c){if(m.o=='x'){c.cortar();delete cs[m.f]}else if(m.d)c.emitir('data',m.d)}}});return l});
+ n.latido=setInterval(()=>anunciar(n),5000)}
+function anunciar(n){if(net!=n||n.yo||!n.publica)return;const m=JSON.stringify({j:n.j.filter(Boolean).length,en:!!n.jugando});n.relevos.forEach(l=>l.ok&&l.pub(SALAS_BASE+'salas/'+n.cod,m,true))}
+// el invitado prueba un servidor y, si la sala no contesta, el siguiente
+function relevoUnirse(n,k=0){if(net!=n||n.con?.open)return;const id=azar(),a=SALAS_BASE+n.cod+'/h',mio=SALAS_BASE+n.cod+'/c/'+id;let l,saludo,paso;
+ const soltar=()=>{clearInterval(saludo);clearTimeout(paso);l.cerrar()};
+ const c=canal(o=>l.pub(a,JSON.stringify({f:id,...o})));
+ l=mqtt(BROKERS[k%BROKERS.length],{will:[a,JSON.stringify({f:id,o:'x'})],
+  alAbrir:()=>{l.sub(mio);l.sub(SALAS_BASE+'salas/'+n.cod);const hola=()=>l.pub(a,JSON.stringify({f:id,o:'hola'}));hola();saludo=setInterval(hola,1000)},
+  alCaer:()=>c.cortar(),
+  alMensaje:(t,x)=>{if(net!=n)return;if(t!=mio){if(!x)c.cortar();return}const m=leerJSON(x);if(!m)return;
+   if(m.o=='ok'){if(n.con!=c&&!n.con?.open){clearInterval(saludo);clearTimeout(paso);enlazar(n,c);c.abrir();try{n.peer?.destroy()}catch(e){}}}
+   else if(m.o=='x')c.cortar();else if(m.d)c.emitir('data',m.d)}});
+ n.relevos.push({cerrar:soltar});
+ paso=setTimeout(()=>{if(net==n&&!n.con?.open){soltar();relevoUnirse(n,k+1)}},5000)}
+// ---------- lista de salas públicas ----------
+let lista=[],salas=new Map();
+function htmlSalas(){const l=[...salas].filter(([,v])=>Date.now()-v.t<150000).slice(0,30);
+ return `<h3>Salas públicas</h3>`+(l.length?l.map(([c,v])=>`<button class="sala-pub" data-a="unirse:${c}"><b>${c}</b><span>${v.j}/${MAXJ} jugadores${v.en?' · peleando':''}</span><i>Entrar</i></button>`).join(''):`<small>${lista.some(x=>x.ok)?'Todavía no hay salas públicas':'Buscando salas…'}</small>`)}
+function pintarSalas(){const e=$('salas');if(!e)return;const h=htmlSalas();if(e.dataset.h==h)return;e.dataset.h=h;const f=e.contains(foco)&&foco.dataset.a;e.innerHTML=h;
+ for(const b of e.querySelectorAll('button')){b.onpointerenter=x=>{if(x.pointerType=='mouse')enfocar(b)};b.onclick=()=>{audio();accion(b.dataset.a)};if(b.dataset.a==f)enfocar(b)}}
+setInterval(()=>{if(scr!='online'){if(lista.length){lista.forEach(l=>l.cerrar());lista=[];salas.clear()}return}
+ if(!lista.length)lista=BROKERS.map(url=>{const l=mqtt(url,{alAbrir:()=>l.sub(SALAS_BASE+'salas/+'),alMensaje:(t,x)=>{const c=t.slice((SALAS_BASE+'salas/').length),m=leerJSON(x);
+   if(!/^[A-Z0-9]{5}$/.test(c))return;if(m&&m.j>0)salas.set(c,{j:Math.min(MAXJ,m.j|0),en:!!m.en,t:Date.now(),url});else if(salas.get(c)?.url==url)salas.delete(c);pintarSalas()}});return l});
+ pintarSalas()},500);
+
+function abrirOnline(){tor=null;aviso='';mode='online';cpu=false;run=false;vista('online');cargarPeer()}
+let peerListo;
+function cargarPeer(){if(window.Peer)return Promise.resolve();return peerListo||=new Promise(ok=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';e.onload=ok;e.onerror=()=>{peerListo=null;e.remove();ok()};document.head.appendChild(e)})}
+function cerrarRed(){const n=net;if(!n)return;if(!n.yo&&n.publica)n.relevos.forEach(l=>l.ok&&l.pub(SALAS_BASE+'salas/'+n.cod,'',true));
+ else if(!n.yo)n.relevos.forEach(l=>l.ok&&l.pub(SALAS_BASE+'salas/'+n.cod,''));else if(n.con?.open)try{n.con.send({t:'chau'})}catch(e){}
+ net=null;clearInterval(n.latido);clearTimeout(n.espera);n.relevos.forEach(l=>l.cerrar());try{n.peer?.destroy()}catch(e){}}
 function fallo(msg){salir();mode='online';cpu=false;aviso=msg;vista('online')}
-function nuevaRed(yo,cod,id){cerrarRed();const n=net={yo,cod,j:yo?[]:['Franckfot'],eq:yo?[]:[0],out:[],res:null,cs:[],rt:[0],peer:id?new Peer(id):new Peer(),con:null,partida:0};
- n.peer.on('error',e=>{if(net==n)fallo(e.type=='peer-unavailable'?'No existe una sala con ese código.':e.type=='unavailable-id'?'Ese código ya está en uso, probá de nuevo.':'Error de conexión: '+e.type)});return n}
-function crearSala(){if(!window.Peer)return flash('Cargando, probá en un segundo',1200);
- const cod=Array.from({length:5},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join(''),n=nuevaRed(0,cod,'bondiolas-fz-'+cod);
- n.peer.on('connection',c=>recibirJugador(n,c));vista('sala')}
+function nuevaRed(yo,cod){cerrarRed();return net={yo,cod,j:yo?[]:['Franckfot'],eq:yo?[]:[0],out:[],res:null,cs:[],rt:[0],peer:null,relevos:[],con:null,partida:0}}
+function crearSala(publica){
+ const cod=Array.from({length:5},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join(''),n=nuevaRed(0,cod);n.publica=publica;
+ relevoHost(n);vista('sala');
+ cargarPeer().then(()=>{if(net!=n||!window.Peer)return;n.peer=new Peer('bondiolas-fz-'+cod);
+  n.peer.on('error',()=>{});n.peer.on('disconnected',()=>{if(net==n&&!n.peer.destroyed)n.peer.reconnect()});n.peer.on('connection',c=>recibirJugador(n,c))})}
 // acepta el código escrito o un enlace pegado
 const leerCodigo=t=>{const v=(t||'').toUpperCase(),m=v.match(/SALA=([A-Z0-9]{5})/);return m?m[1]:v.replace(/[^A-Z0-9]/g,'').slice(0,5)};
 addEventListener('input',e=>{if(e.target.id!='cod')return;const c=leerCodigo(e.target.value);if(c.length==5){e.target.blur();audio();unirse(c)}});
-function unirse(txt){const cod=leerCodigo(txt);if(cod.length<5)return;if(!window.Peer){pendiente=cod;aviso='Conectando…';return vista('online')}
- const n=nuevaRed(1,cod);aviso='Conectando…';vista('online');n.peer.on('open',()=>enlazar(n,n.peer.connect('bondiolas-fz-'+cod,{reliable:true,serialization:'json'})));
- setTimeout(()=>{if(net==n&&!n.j.length)fallo('No se pudo conectar. Revisá el código o probá otra red.')},12000)}
+function unirse(txt){const cod=leerCodigo(txt);if(cod.length<5)return;
+ const n=nuevaRed(1,cod);aviso='Conectando…';vista('online');let relevado=false;
+ const relevar=()=>{if(relevado||net!=n||n.con?.open)return;relevado=true;relevoUnirse(n)};
+ // primero directo (más rápido); si en 4 segundos no entró, por el relevo
+ setTimeout(relevar,4000);
+ cargarPeer().then(()=>{if(net!=n||n.con)return;if(!window.Peer)return relevar();n.peer=new Peer();n.peer.on('error',relevar);
+  n.peer.on('open',()=>{if(net!=n||n.con)return;const c=n.peer.connect('bondiolas-fz-'+cod,{reliable:true,serialization:'json'});
+   c.on('open',()=>{if(net==n&&!n.con)enlazar(n,c,true)})})});
+ n.espera=setTimeout(()=>{if(net==n&&!n.j.length)fallo('No se encontró la sala. Revisá el código y que tu amigo siga adentro.')},20000)}
 function recibirJugador(n,c){c.on('open',()=>{if(net!=n)return;const i=Array.from({length:MAXJ-1},(_,k)=>k+1).find(i=>!n.cs[i]);
   if(!i){c.send({t:'llena'});return setTimeout(()=>c.close(),500)}
   n.cs[i]=c;n.j[i]=ROSTER[i%ROSTER.length];n.rt[i]=100;n.out[i]=false;n.eq[i]=miembros(n,1).filter(x=>x!=i).length<miembros(n,0).filter(x=>x!=i).length?1:0;c.on('data',m=>{if(net==n&&n.cs[i]==c)recibir(m,i)});
   c.on('close',()=>{if(net!=n||n.cs[i]!=c)return;const peleaba=n.jugando&&n.q.includes(i);delete n.cs[i];n.j[i]=null;n.out[i]=false;
    if(peleaba){enviar({t:'sala'});aSala()}else avisarSala();flash('Se fue J'+(i+1),1500)});avisarSala()})}
-function avisarSala(){const n=net;n.cs.forEach((c,i)=>c?.open&&c.send({t:'lista',yo:i,j:n.j,eq:n.eq,out:n.out,en:!!n.jugando}));if(scr=='sala')vista('sala',1)}
-function enlazar(n,c){n.con=c;c.on('open',()=>{if(net!=n)return;aviso='';enviar({t:'ping',h:performance.now()})});
+function avisarSala(){const n=net;n.cs.forEach((c,i)=>c?.open&&c.send({t:'lista',yo:i,j:n.j,eq:n.eq,out:n.out,en:!!n.jugando}));if(scr=='sala')vista('sala',1);anunciar(n)}
+function enlazar(n,c,abierta){n.con=c;const listoYa=()=>{if(net!=n)return;aviso='';n.relevos.length&&abierta&&n.relevos.forEach(l=>l.cerrar());enviar({t:'ping',h:performance.now()})};
+ if(abierta)listoYa();else c.on('open',listoYa);
  c.on('data',m=>{if(net==n)recibir(m)});c.on('close',()=>{if(net==n)fallo('Se cerró la sala.')})}
 function enviar(m,salvo){const n=net;if(!n)return;if(n.yo){if(n.con?.open)n.con.send(m)}else n.cs.forEach((c,i)=>{if(c&&i!=salvo&&c.open)c.send(m)})}
 function recibir(m,de){const n=net;
  if(m.t=='i'){if(!n.yo){if(!n.q||m.k!=n.q.indexOf(de))return;enviar(m,de)}if(n.jugando&&m.g==n.partida){n.in[m.k][m.f]=m;if(m.s&&n.lado!==0)corregir(m.s)}}
  else if(m.t=='sel'){if(!n.yo&&CH[m.n]){n.j[de]=m.n;avisarSala()}}
+ else if(m.t=='chau'){if(!n.yo)n.cs[de]?.close()}
  else if(m.t=='ping')n.cs[de]?.send({t:'pong',h:m.h});else if(m.t=='pong')enviar({t:'rtt',v:performance.now()-m.h});else if(m.t=='rtt'){if(!n.yo)n.rt[de]=+m.v||100}
  else if(m.t=='lista'){n.yo=m.yo;n.j=m.j;n.eq=m.eq;n.out=m.out;n.en=m.en;if(scr=='online')aSala();else if(scr=='sala')vista('sala',1)}
  else if(m.t=='start')empezar(m);
@@ -3611,7 +3690,7 @@ function recibir(m,de){const n=net;
 function aSala(){limpiarKeyfor();sinCombos();verVs(false);net.jugando=false;run=false;paused=false;flash('');$('cd').textContent='';$('hud').hidden=true;
  F.forEach(f=>{const l=[f.h,f.sh,f.bub,...(f.mazo?[f.mazo]:[])];S.remove(...l);l.forEach(liberar)});F=[];shots.forEach(s=>{S.remove(s.o);liberar(s.o)});shots=[];vista('sala');if(!net.yo)avisarSala()}
 function hostEmpezar(){const n=net;if(!n||n.yo)return;if(!listo(n)){enviar({t:'sala'});return aSala()}
-  if(!vivos(n,0).length||!vivos(n,1).length)n.out=[];avisarSala();const q=[vivos(n,0)[0],vivos(n,1)[0]],m={t:'start',r:{...reglas()},q,sel:q.map(i=>n.j[i]),e:escenario,g:n.partida+1,d:Math.max(3,Math.min(14,Math.ceil((n.rt[q[0]]+n.rt[q[1]])/2/16.7)+2))};enviar(m);empezar(m)}
+  if(!vivos(n,0).length||!vivos(n,1).length)n.out=[];avisarSala();const q=[vivos(n,0)[0],vivos(n,1)[0]],m={t:'start',r:{...reglas()},q,sel:q.map(i=>n.j[i]),e:escenario,g:n.partida+1,d:Math.max(3,Math.min(30,Math.ceil((n.rt[q[0]]+n.rt[q[1]])/2/16.7)+2))};enviar(m);empezar(m)}
 // cada lado simula la misma pelea y solo se mandan los botones, con unos cuadros de retraso
 function empezar(m){colorSel.fill(0);const n=net;ponerEscenario(m.e);n.sel=m.sel;n.reg=m.r;sel=[...m.sel];n.q=m.q;n.lado=m.q.indexOf(n.yo);n.partida=m.g;n.res=null;n.d=m.d;n.f=0;n.env=m.d;n.in=[{},{}];n.p={};n.fotos={};
  for(let i=0;i<m.d;i++)n.in[0][i]=n.in[1][i]={h:[],p:[]};
@@ -3637,12 +3716,12 @@ function pantallaOnline(s,h){
  const salirBtn=btn('Salir de la sala','menu');
  const barra=(t,a)=>`<div class="barra"><button class="volver-m" data-a="${a}"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M11 0V6H24V14H11V20L0 10Z"/></svg>${a=='menu'&&s=='sala'?'Salir':'Volver'}</button><div class="titulo">${t}</div></div>`;
  const panel=(t,a,d,ico,c,cl)=>ficha(t,a,d,ico,c,cl);
-  if(s=='online')return `${barra('En línea','volver')}${aviso?`<p class="aviso">${aviso}</p>`:''}<div class="fichas"><div class="tira">${panel('Crear sala','crear','Peleas por equipos, hasta '+MAXJ+' jugadores','mundo','#d455d0','am grande')}</div><div class="tira"><label class="cod-caja a1"><span>¿Tenés un código?</span><input id="cod" placeholder="CÓDIGO" aria-label="Código de sala: al escribirlo entrás solo" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${net?net.cod:''}"><span>Escribilo y entrás solo</span></label></div></div>`;
+  if(s=='online')return `${barra('En línea','volver')}${aviso?`<p class="aviso">${aviso}</p>`:''}<div class="fichas"><div class="tira">${panel('Sala pública','crear:pub','Aparece en la lista. Hasta '+MAXJ+' jugadores','mundo','#d455d0','am grande')}${panel('Sala privada','crear:priv','Solo entran con el código','blanco','#27a83c','z1')}</div><div class="tira"><label class="cod-caja a1"><span>¿Tenés un código?</span><input id="cod" placeholder="CÓDIGO" aria-label="Código de sala: al escribirlo entrás solo" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${net?net.cod:''}"><span>Escribilo y entrás solo</span></label></div></div><div id="salas">${htmlSalas()}</div>`;
   if(s=='sala'){const n=net,yo=n.j[n.yo],host=!n.yo,ya=listo(n),sig=[0,1].map(t=>vivos(n,t)[0]??miembros(n,t)[0]),serie=n.out.some(Boolean);
    const jugador=i=>{const t=n.eq[i],et=host?'button':'div',estado=t==2?'Mira':n.out[i]?'Eliminado':i==sig[t]?'Pelea ahora':'En la fila';
     return `<${et} class="lugar${n.out[i]?' fuera':''}" style="--c:${EQUIPOS[t][1]}"${host?` data-a="eq:${i}" aria-label="J${i+1}, equipo ${EQUIPOS[t][0]}. Cambiar de equipo"`:''}><img src="${pic[n.j[i]]}" alt=""><span><b>J${i+1}${i==n.yo?' (vos)':''}</b><small>${n.j[i]} · ${estado}</small></span></${et}>`};
    const columna=t=>{const l=miembros(n,t);return `<div class="equipo" style="--c:${EQUIPOS[t][1]}"><h3>${t==2?'Mirando':'Equipo '+EQUIPOS[t][0]}</h3>${l.length?l.map(jugador).join(''):'<small class="vacio">Sin jugadores</small>'}</div>`};
-   return `${barra('Sala','menu')}<div class="lobby"><div class="codigo">${n.cod}</div><div class="tira">${panel('Copiar código','copiar','','blanco','#ffd60a','a1')}${panel('Copiar enlace','link','','mundo','#d455d0','a2')}</div><div class="equipos">${columna(0)}${columna(1)}${miembros(n,2).length?columna(2):''}</div><p class="aviso">${n.en?'Hay una pelea en curso. Entrás en la próxima.':!ya?(host?'Tiene que haber al menos un jugador en cada equipo':'Esperando jugadores…'):host?'Tocá un jugador para cambiarlo de equipo':'El anfitrión arma los equipos y empieza'}</p><div id="roster">${ROSTER.map(r=>`<button class="carta" style="--c:${COLOR(r)};${yo==r?'background:#ffe14a':''};${cssTas(r)}" data-a="yo:${r}" aria-label="${r}"><i><img src="${pic[r]}" alt=""></i></button>`).join('')}</div>${host&&ya?`<div class="tira">${panel(serie?'Siguiente duelo':'¡Pelear!','pelear','','copa','#e81c1c','am')}</div>`:''}${host&&serie?btn('Reiniciar la serie','reiniciar'):''}</div>`}
+   return `${barra('Sala','menu')}<div class="lobby"><div class="codigo">${n.cod}</div>${host?`<p class="aviso">${n.publica?'Sala pública: aparece en la lista':'Sala privada: pasá el código'}</p>`:''}<div class="tira">${panel('Copiar código','copiar','','blanco','#ffd60a','a1')}${panel('Copiar enlace','link','','mundo','#d455d0','a2')}</div><div class="equipos">${columna(0)}${columna(1)}${miembros(n,2).length?columna(2):''}</div><p class="aviso">${n.en?'Hay una pelea en curso. Entrás en la próxima.':!ya?(host?'Tiene que haber al menos un jugador en cada equipo':'Esperando jugadores…'):host?'Tocá un jugador para cambiarlo de equipo':'El anfitrión arma los equipos y empieza'}</p><div id="roster">${ROSTER.map(r=>`<button class="carta" style="--c:${COLOR(r)};${yo==r?'background:#ffe14a':''};${cssTas(r)}" data-a="yo:${r}" aria-label="${r}"><i><img src="${pic[r]}" alt=""></i></button>`).join('')}</div>${host&&ya?`<div class="tira">${panel(serie?'Siguiente duelo':'¡Pelear!','pelear','','copa','#e81c1c','am')}</div>`:''}${host&&serie?btn('Reiniciar la serie','reiniciar'):''}</div>`}
   if(s=='red')return `<h2>La pelea sigue</h2><div class="lista">${btn('Volver a la pelea','seguir')}${btn('Ajustes','ir:ajustes')}${salirBtn}</div>`;
   if(s=='fin'&&net){const n=net,w=n.res&&n.res.g==n.partida?n.res.w:wins.findIndex(x=>x>=REG.r),pierde=n.q[1-w],quedan=[0,1].map(t=>vivos(n,t).filter(i=>i!=pierde).length),campeon=!quedan[0]||!quedan[1];
    const titulo=campeon?`¡Gana el equipo ${EQUIPOS[w][0]}!`:`Gana ${F[w].n} (J${n.q[w]+1}, ${EQUIPOS[w][0]})`;
